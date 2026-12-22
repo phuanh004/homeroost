@@ -138,7 +138,7 @@ static void check_lone_election(BOOL expectInjected) {
     check_bool("election.notOwner", run_discovery(@[me], NO) != nil, NO);
 }
 
-// Resident event router (#12): Apple's real controller with stub collaborators. A resident client
+// Resident event router: Apple's real controller with stub collaborators. A resident client
 // for this Mac's own accessory messages itself forever, so it must not be created.
 static int gRouterClientsMade = 0;
 static BOOL gRouterDeviceIsSelf = NO;
