@@ -1,7 +1,7 @@
 SDK       := $(shell xcrun --show-sdk-path)
 CC        := xcrun clang
 INSTALL_NAME := /Library/Apple/usr/lib/libhomeroost.dylib
-COMMON_FLAGS := -Wall -Wextra -Werror -O2 -fobjc-arc -isysroot $(SDK) -mmacosx-version-min=15.0
+COMMON_FLAGS := -Wall -Wextra -Werror -O2 -fobjc-arc -isysroot $(SDK) -mmacosx-version-min=14.0
 DYLIB_FLAGS  := $(COMMON_FLAGS) -dynamiclib -framework Foundation -Wl,-no_warn_inits -Wl,-not_for_dyld_shared_cache -install_name $(INSTALL_NAME)
 
 BUILD_DIR := build

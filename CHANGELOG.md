@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added macOS 14 support. Without `HMDResidentDeviceManagerRoarV3`, a failed primary discovery now elects this Mac when it is the only resident of a home you own.
 - Added an experimental, untested opt-in to also join homes that already have an Apple TV or HomePod: a per-home picker under Experimental settings in the app with a risk warning you must accept, `install.sh --all-homes=<UUID,…|ALL> --accept-risk`, and a list of those homes in `status.sh`. Homes are still skipped by default, and `HOMEROOST_PERSIST_RESIDENT_HOME_UUID=ALL` never writes records into a home that has another hub.
 - Fixed `homed` logging "cannot send message to ourselves" about every 2 minutes on a hub with persisted records: it no longer opens a resident event router to this Mac's own media accessory. Covered by a new `test_shim` check that fails without the fix.
 - Fixed Install Hub in the app doing nothing (#7): the admin prompt ran the scripts as root, so they restarted root's `homed` (`gui/0`) instead of the signed-in user's. The scripts now act on the signed-in user, and print which user and `homed` state they changed.

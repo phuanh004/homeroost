@@ -1603,8 +1603,7 @@ struct ContentView: View {
 
             // Footer
             HStack {
-                // The version goes first so a pasted screenshot or report says which build it is.
-                Text("v\(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?") · Ad-hoc signed universal build (arm64 + x86_64) · Tested on macOS 15.8.x")
+                Text("v\(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?") · Ad-hoc signed universal build (arm64 + x86_64) · Tested on macOS 15.8.x and 14.8.x")
                     .font(.system(size: 11.5))
                     .foregroundStyle(HRTheme.mute)
                 Spacer()

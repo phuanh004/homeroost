@@ -20,12 +20,12 @@ rm -rf "${APP_DIR}" "${DMG_PATH}" "${STAGE_DIR}"
 mkdir -p "${APP_DIR}/Contents/MacOS" "${APP_DIR}/Contents/Resources/scripts" "${APP_DIR}/Contents/Resources/IconsPNG"
 
 echo "[mac-app] Compiling arm64..."
-xcrun swiftc -O -parse-as-library -target arm64-apple-macosx15.0 -sdk "${SDK}" \
+xcrun swiftc -O -parse-as-library -target arm64-apple-macosx14.0 -sdk "${SDK}" \
   -o "${BUILD_DIR}/HomeRoost_arm64" \
   "${ROOT}/mac-app/HomeRoostApp.swift"
 
 echo "[mac-app] Compiling x86_64..."
-xcrun swiftc -O -parse-as-library -target x86_64-apple-macosx15.0 -sdk "${SDK}" \
+xcrun swiftc -O -parse-as-library -target x86_64-apple-macosx14.0 -sdk "${SDK}" \
   -o "${BUILD_DIR}/HomeRoost_x86_64" \
   "${ROOT}/mac-app/HomeRoostApp.swift"
 

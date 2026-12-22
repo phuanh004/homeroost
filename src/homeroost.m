@@ -824,6 +824,41 @@ static BOOL hk_swizzle_class(Class cls, const char *selName, IMP replacement, IM
     return YES;
 }
 
+// Without RoarV3 (macOS 14), discovery only asks other devices, so a lone Mac is never elected.
+static void (*gOrigStartRetryTimer)(id, SEL) = NULL;
+
+static id hk_msg_id(id obj, const char *selName) {
+    SEL sel = sel_registerName(selName);
+    return [obj respondsToSelector:sel] ? ((id (*)(id, SEL))objc_msgSend)(obj, sel) : nil;
+}
+
+static id hk_lone_local_resident(id manager) {
+    if (hk_is_user_disabled() || hk_is_killswitch_active()) return nil;
+    if (!hk_bool_msg(hk_msg_id(manager, "home"), "isOwnerUser")) return nil;
+    if (hk_msg_id(manager, "primaryResidentDevice")) return nil;
+    id residents = hk_msg_id(manager, "residentDevices");
+    if (![residents respondsToSelector:@selector(count)] || [(NSArray *)residents count] != 1) return nil;
+    id only = nil;
+    for (id r in residents) only = r;
+    return hk_bool_msg(only, "isCurrentDevice") ? only : nil;
+}
+
+static void hook_discovery_startRetryTimer(id self, SEL _cmd) {
+    if (gOrigStartRetryTimer) {
+        gOrigStartRetryTimer(self, _cmd);
+    }
+    @try {
+        id local = hk_lone_local_resident(hk_msg_id(self, "delegate"));
+        SEL done = sel_registerName("completedDiscoveryWithPrimaryResident:primaryResidentGenerationID:error:");
+        if (local && [self respondsToSelector:done]) {
+            os_log(hk_log(), "[homeroost] primary discovery failed; electing this Mac as the only resident");
+            ((void (*)(id, SEL, id, id, id))objc_msgSend)(self, done, local, nil, nil);
+        }
+    } @catch (NSException *ex) {
+        os_log_error(hk_log(), "[homeroost] lone-resident election failed: %{public}@", ex.reason);
+    }
+}
+
 // An Apple TV knows its own accessory and never opens an event client to itself. This Mac does not,
 // so its persisted media accessory got a resident client that messages ourselves every ~2 minutes.
 static BOOL hk_accessory_is_this_mac(id controller, id accessoryUUID) {
@@ -901,6 +936,11 @@ static void hk_install_hooks_if_ready(void) {
 
         Class statusChanCls = objc_getClass("HMDResidentStatusChannel");
         if (hk_swizzle_instance(statusChanCls, "domainDataPairsPayload", (IMP)hook_statusChannel_domainDataPairsPayload, (IMP *)&gOrigDomainDataPairsPayload)) hooked++;
+
+        if (!objc_getClass("HMDResidentDeviceManagerRoarV3")) {
+            Class discoveryCls = objc_getClass("HMDPrimaryResidentDiscoveryManager");
+            if (hk_swizzle_instance(discoveryCls, "_startRetryTimer", (IMP)hook_discovery_startRetryTimer, (IMP *)&gOrigStartRetryTimer)) hooked++;
+        }
 
         Class rerCtlCls = objc_getClass("HMDHomeRemoteEventRouterClientController");
         if (hk_swizzle_instance(rerCtlCls, "createResidentRouterForAccessoryUUID:", (IMP)hook_rerController_createResidentRouter, (IMP *)&gOrigCreateResidentRouter)) hooked++;

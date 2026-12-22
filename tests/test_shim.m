@@ -48,6 +48,21 @@ static void check_long(const char *label, NSInteger actual, NSInteger expected) 
     }
 }
 
+static BOOL is_macos14(void) {
+    return ![NSProcessInfo.processInfo isOperatingSystemAtLeastVersion:(NSOperatingSystemVersion){15, 0, 0}];
+}
+
+// Some capability selectors only exist on macOS 15+; on 15+ a missing one is a failure.
+static void check_cap(id caps, const char *selName, BOOL expected) {
+    char label[160];
+    snprintf(label, sizeof(label), "local.%s", selName);
+    if (is_macos14() && ![caps respondsToSelector:sel_registerName(selName)]) {
+        printf("SKIP: %s not present on this OS\n", label);
+        return;
+    }
+    check_bool(label, call_bool(caps, selName), expected);
+}
+
 static void check_hook_binding(const char *clsName, const char *selName, BOOL expectHooked) {
     Class cls = objc_getClass(clsName);
     if (!cls) {
@@ -63,6 +78,64 @@ static void check_hook_binding(const char *clsName, const char *selName, BOOL ex
     char label[160];
     snprintf(label, sizeof(label), "dladdr(%s.%s in libhomeroost)", clsName, selName);
     check_bool(label, inShim, expectHooked);
+}
+
+// macOS 14 lone-resident election: fail Apple's real discovery manager, with a stubbed resident manager.
+static id gStubElected = nil;
+static NSArray *gStubResidents = nil;
+static BOOL gStubOwner = YES;
+static dispatch_queue_t gStubQueue = nil;
+@interface HKStubHome : NSObject
+@end
+@implementation HKStubHome
+- (BOOL)isOwnerUser { return gStubOwner; }
+@end
+@interface HKStubResident : NSObject
+@property BOOL current;
+@end
+@implementation HKStubResident
+- (BOOL)isCurrentDevice { return self.current; }
+@end
+
+static id run_discovery(NSArray *residents, BOOL owner) {
+    static Class stub = Nil;
+    if (!stub) {
+        stub = objc_allocateClassPair(objc_getClass("HMDResidentDeviceManagerRoar"), "HKStubRoar", 0);
+        HKStubHome *home = [HKStubHome new];
+        NSMutableArray *requesters = [NSMutableArray array];
+        class_addMethod(stub, sel_registerName("home"), imp_implementationWithBlock(^id(__unused id s) { return home; }), "@@:");
+        class_addMethod(stub, sel_registerName("queue"), imp_implementationWithBlock(^id(__unused id s) { return gStubQueue; }), "@@:");
+        class_addMethod(stub, sel_registerName("residentDevices"), imp_implementationWithBlock(^id(__unused id s) { return gStubResidents; }), "@@:");
+        class_addMethod(stub, sel_registerName("primaryResidentDevice"), imp_implementationWithBlock(^id(__unused id s) { return nil; }), "@@:");
+        class_addMethod(stub, sel_registerName("primaryDiscoveryRequesters"), imp_implementationWithBlock(^id(__unused id s) { return requesters; }), "@@:");
+        class_addMethod(stub, sel_registerName("handlePrimaryResidentDiscovered:primaryResidentGenerationID:"),
+                        imp_implementationWithBlock(^(__unused id s, id d, __unused id g) { gStubElected = d; }), "v@:@@");
+        objc_registerClassPair(stub);
+        gStubQueue = dispatch_queue_create("stub", DISPATCH_QUEUE_SERIAL);
+    }
+    gStubElected = nil;
+    gStubResidents = residents;
+    gStubOwner = owner;
+    static id manager = nil;
+    if (!manager) manager = class_createInstance(stub, 0);
+    id discovery = ((id (*)(id, SEL, id))objc_msgSend)(
+        call_id(objc_getClass("HMDPrimaryResidentDiscoveryManager"), "alloc"), sel_registerName("initWithQueue:"), gStubQueue);
+    ((void (*)(id, SEL, id))objc_msgSend)(discovery, sel_registerName("setDelegate:"), manager);
+    dispatch_sync(gStubQueue, ^{ ((void (*)(id, SEL))objc_msgSend)(discovery, sel_registerName("_startRetryTimer")); });
+    dispatch_sync(gStubQueue, ^{});
+    ((void (*)(id, SEL))objc_msgSend)(discovery, sel_registerName("_removeRetryTimer"));
+    return gStubElected;
+}
+
+static void check_lone_election(BOOL expectInjected) {
+    if (objc_getClass("HMDResidentDeviceManagerRoarV3")) return;
+    HKStubResident *me = [HKStubResident new];
+    me.current = YES;
+    HKStubResident *other = [HKStubResident new];
+    check_bool("election.loneOwnerElectsSelf", run_discovery(@[me], YES) == me, expectInjected);
+    check_bool("election.otherResidentPresent", run_discovery(@[me, other], YES) != nil, NO);
+    check_bool("election.onlyResidentIsRemote", run_discovery(@[other], YES) != nil, NO);
+    check_bool("election.notOwner", run_discovery(@[me], NO) != nil, NO);
 }
 
 // Resident event router (#12): Apple's real controller with stub collaborators. A resident client
@@ -201,17 +274,17 @@ int main(int argc, const char *argv[]) {
         // Core local HMDDeviceCapabilities checks
         check_bool("local.isResidentCapable", call_bool(localCaps, "isResidentCapable"), expectInjected);
         check_bool("local.isRemoteGatewayCapable", call_bool(localCaps, "isRemoteGatewayCapable"), expectInjected);
-        check_bool("local.supportsHomeHub", call_bool(localCaps, "supportsHomeHub"), expectInjected);
-        check_bool("local.supportsResidentSelection", call_bool(localCaps, "supportsResidentSelection"), expectInjected);
-        check_bool("local.supportsResidentActionSetStateEvaluation", call_bool(localCaps, "supportsResidentActionSetStateEvaluation"), expectInjected);
-        check_bool("local.supportsResidentFirstAccessoryCommunication", call_bool(localCaps, "supportsResidentFirstAccessoryCommunication"), expectInjected);
-        check_bool("local.supportsResidentFirmwareUpdate", call_bool(localCaps, "supportsResidentFirmwareUpdate"), expectInjected);
-        check_bool("local.supportsEventLog", call_bool(localCaps, "supportsEventLog"), expectInjected);
-        check_bool("local.supportsWakeOnLAN", call_bool(localCaps, "supportsWakeOnLAN"), expectInjected);
+        check_cap(localCaps, "supportsHomeHub", expectInjected);
+        check_cap(localCaps, "supportsResidentSelection", expectInjected);
+        check_cap(localCaps, "supportsResidentActionSetStateEvaluation", expectInjected);
+        check_cap(localCaps, "supportsResidentFirstAccessoryCommunication", expectInjected);
+        check_cap(localCaps, "supportsResidentFirmwareUpdate", expectInjected);
+        check_cap(localCaps, "supportsEventLog", expectInjected);
+        check_cap(localCaps, "supportsWakeOnLAN", expectInjected);
 
         // Edge case 2: Matter opt-out gate (HOMEROOST_DISABLE_MATTER=1)
         BOOL expectMatter = expectInjected && !isMatterDisabled;
-        check_bool("local.supportsNativeMatter", call_bool(localCaps, "supportsNativeMatter"), expectMatter);
+        check_cap(localCaps, "supportsNativeMatter", expectMatter);
 
         // Verify backing _objectModel (used for CloudKit/IDS serialization)
         Ivar modelIvar = class_getInstanceVariable([localCaps class], "_objectModel");
@@ -230,7 +303,12 @@ int main(int argc, const char *argv[]) {
         Class pinfoCls = objc_getClass("HMFProductInfo");
         id curPinfo = call_id(pinfoCls, "productInfo");
         check_long("HMFProductInfo.productPlatform (must stay macOS=1)", call_long(curPinfo, "productPlatform"), 1);
-        check_long("HMFProductInfo.productClass (must stay Mac=8)", call_long(curPinfo, "productClass"), 8);
+        if (is_macos14()) {
+            // macOS 14 reports 9 on some Macs; it only must not be AppleTV (4).
+            check_bool("HMFProductInfo.productClass not spoofed to AppleTV", call_long(curPinfo, "productClass") != 4, YES);
+        } else {
+            check_long("HMFProductInfo.productClass (must stay Mac=8)", call_long(curPinfo, "productClass"), 8);
+        }
 
         // Edge case 5b: Remote device isolation (Mac=NO, iPhone=NO, real AppleTV=YES)
         id ver = call_id(curPinfo, "softwareVersion");
@@ -302,6 +380,7 @@ int main(int argc, const char *argv[]) {
             }
         }
 
+        check_lone_election(expectInjected);
         check_self_event_router(expectInjected);
 
         if (gFailures > 0) {
