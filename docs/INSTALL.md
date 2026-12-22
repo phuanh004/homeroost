@@ -3,7 +3,7 @@
 ## Prerequisites
 
 1. **Target Hub Mac** (e.g., Apple Silicon Mac mini M2):
-   - macOS 15.8.x
+   - macOS 15.8.x (14.8 is reported to work, but the hub needs `--persist` to come back after a reboot)
    - **SIP disabled** (`csrutil status` -> `System Integrity Protection status: disabled`)
    - Signed into your iCloud / Apple Home account (`defaults read com.apple.homed` shows `isHH2Enabled = 1`, `kHomesConfigured = 1`).
 2. **Build Mac** (can be the same Mac or another Mac with Xcode installed, e.g. `x86_64` or Apple Silicon):
