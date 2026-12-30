@@ -141,6 +141,7 @@ Found a security problem? See [SECURITY.md](SECURITY.md).
 
 - **[Elias Limneos](https://github.com/limneos)** made HomeKit Remote Hub Enabler (`net.limneos.homekithub`), the iOS tweak that first showed this idea. HomeRoost is a separate macOS implementation and includes none of its files.
 - **[u/Fantastic-Proposal11](https://www.reddit.com/r/HomeKit/comments/1y9muto/)** showed a Mac mini working as a home hub on Reddit, which inspired this project.
+- **[rs-matter](https://github.com/project-chip/rs-matter)**, the Rust Matter library by the Project CHIP authors, inspired the experimental outlet and runs inside it. Thank you!
 
 Made by Anh Pham · [anhpham.dev](https://anhpham.dev)
 
