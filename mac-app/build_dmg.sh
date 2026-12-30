@@ -13,6 +13,11 @@ if [[ ! -f "${BUILD_DIR}/libhomeroost.dylib" ]]; then
   exit 1
 fi
 
+if [[ ! -f "${BUILD_DIR}/homeroost-outlet" || ! -s "${BUILD_DIR}/OUTLET-LICENSES.txt" ]]; then
+  echo "ERROR: the outlet helper or its licenses are missing in ${BUILD_DIR}. Run 'make outlet' first." >&2
+  exit 1
+fi
+
 rm -rf "${APP_DIR}" "${DMG_PATH}" "${STAGE_DIR}"
 mkdir -p "${APP_DIR}/Contents/MacOS" "${APP_DIR}/Contents/Resources/scripts" "${APP_DIR}/Contents/Resources/IconsPNG"
 
@@ -33,6 +38,8 @@ rm -f "${BUILD_DIR}/HomeRoost_arm64" "${BUILD_DIR}/HomeRoost_x86_64"
 
 cp "${ROOT}/mac-app/Info.plist" "${APP_DIR}/Contents/Info.plist"
 cp "${BUILD_DIR}/libhomeroost.dylib" "${APP_DIR}/Contents/Resources/libhomeroost.dylib"
+install -m 0755 "${BUILD_DIR}/homeroost-outlet" "${APP_DIR}/Contents/Resources/homeroost-outlet"
+cp "${BUILD_DIR}/OUTLET-LICENSES.txt" "${APP_DIR}/Contents/Resources/"
 cp "${ROOT}/scripts/"*.sh "${APP_DIR}/Contents/Resources/scripts/"
 cp "${ROOT}/scripts/apns-relay.pl" "${APP_DIR}/Contents/Resources/scripts/"
 chmod +x "${APP_DIR}/Contents/Resources/scripts/"*.sh

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Added an experimental, opt-in outlet that shows this Mac in Apple Home with live watts (#16). Turn it on under **Experimental settings**, then scan the QR code. Off sleeps the display, not the Mac or the hub. Apple Silicon only, no admin password, works with SIP on. Thanks @Wazza151.
+- The app window opens right away. The status report loads in the background.
+- `uninstall.sh` also removes the outlet. Its pairing is kept unless you run `outlet.sh uninstall --forget-pairing`.
 - The app now warns when the installed hub will not reload after a restart, because it was installed without *Restart after reboot*.
 
 ## 0.1.4 (2026-12-30)

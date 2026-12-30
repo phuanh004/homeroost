@@ -43,6 +43,15 @@ Some networks drop Apple push connections that stay idle. Try the experimental [
 
 ---
 
+### The outlet shows "No Response" or cannot be added
+
+1. Right after opening Home, wait a few seconds. The hub reconnects to Matter accessories when a Home app opens.
+2. Run `./scripts/outlet.sh status`, or look at the switch in the app. It must say running. The Mac must be on and signed in.
+3. Check **System Settings → Privacy & Security → Local Network**. If HomeRoost is listed, it must be on.
+4. If the QR code does not work, use **Reset Pairing**, remove the old outlet from Apple Home and scan the new code.
+
+---
+
 ### The hub shows "Software Update Required"
 
 The Home app on macOS 26.6.2 shows this for a hub on macOS 15.8.1. If you see it, report both macOS versions and whether remote control and automations work.

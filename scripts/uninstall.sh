@@ -30,6 +30,11 @@ if [[ -d /private/var/db/dev.anhpham.homeroost.apns ]]; then
     echo "WARNING: could not stop APNs keepalive. Restart this Mac to clear it." >&2
 fi
 
+if [[ -f "${TARGET_HOME}/Library/LaunchAgents/dev.anhpham.homeroost.outlet.plist" ]]; then
+  HOMEROOST_TARGET_UID="${TARGET_UID}" /bin/bash "$(dirname "${BASH_SOURCE[0]}")/outlet.sh" uninstall ||
+    echo "WARNING: could not remove the outlet. Run outlet.sh uninstall." >&2
+fi
+
 if [[ "$CLEAN_PERSISTED" -eq 1 && -f "${INSTALL_PATH}" && -f "${OVERRIDE_PLIST}" ]]; then
   echo "[homeroost] Cleaning persisted MKFResident / MKFAppleMediaAccessory records across homes..."
   TMP_PLIST="$(mktemp /tmp/com.apple.homed.cleanup.XXXXXX.plist)"

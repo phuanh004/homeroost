@@ -10,7 +10,7 @@ TEST_SRC  := tests/test_shim.m
 
 HOST_ARCH := $(shell uname -m)
 
-.PHONY: all universal x86_64 arm64e test test_arm64e test_updates clean
+.PHONY: all universal x86_64 arm64e test test_arm64e test_updates outlet clean
 
 all: universal
 
@@ -66,6 +66,11 @@ $(BUILD_DIR)/test_updates: tests/test_updates.swift mac-app/AppUpdate.swift mac-
 
 test_updates: $(BUILD_DIR)/test_updates
 	./$(BUILD_DIR)/test_updates tests/fixtures/releases.json
+
+outlet: | $(BUILD_DIR)
+	cd matter-outlet && cargo build --release --locked --target aarch64-apple-darwin
+	cp matter-outlet/target/aarch64-apple-darwin/release/homeroost-outlet $(BUILD_DIR)/homeroost-outlet
+	python3 matter-outlet/licenses.py > $(BUILD_DIR)/OUTLET-LICENSES.txt
 
 clean:
 	rm -rf $(BUILD_DIR)
