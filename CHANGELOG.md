@@ -1,6 +1,6 @@
 # 📝 Changelog
 
-## Unreleased
+## 0.2.0-test.1 (2026-12-30, test build)
 
 - Added an experimental, opt-in outlet that shows this Mac in Apple Home with live watts (#16). Turn it on under **Experimental settings**, then scan the QR code. Off sleeps the display, not the Mac or the hub. Apple Silicon only, no admin password, works with SIP on. Thanks @Wazza151.
 - The app window opens right away. The status report loads in the background.
