@@ -18,6 +18,7 @@ HomeRoost is an early, independent project. It is not affiliated with or endorse
 - ⏰ **Unlocks automations.** The Automation tab appears in the Home app.
 - 🤝 **Leaves existing hubs alone.** Homes with an Apple TV or HomePod are skipped by default.
 - 🔄 **Updates itself.** The app checks GitHub for new versions. You choose how often, or never.
+- 🔌 **Shows the Mac as an outlet (experimental).** See its estimated watts in Apple Home and switch its display off and on. Apple Silicon only, off by default.
 - 🛟 **Easy to undo.** It has a kill switch, backups and an uninstaller.
 
 ## 🖼️ Screenshots
@@ -42,6 +43,11 @@ Taken on a MacBook Air with SIP on, using a Mac mini as the hub. The device owne
 <p align="center">
   <strong>Pre-install confirmation sheet</strong><br><br>
   <img src="docs/screenshots/homeroost-app-install-sheet.png" width="560" alt="HomeRoost pre-install confirmation sheet listing every file written before entering the admin password">
+</p>
+
+<p align="center">
+  <strong>The experimental outlet</strong><br><br>
+  <img src="docs/screenshots/homeroost-app-outlet.png" width="560" alt="HomeRoost with Experimental settings open. Show this Mac in Apple Home is on and paired.">
 </p>
 
 ## 🧭 App walkthrough
@@ -71,6 +77,8 @@ Make an always-on spare Mac act as a stable, reversible Apple Home hub with **on
 - [x] **One-time setup milestone achieved:** verified live off-LAN control on stock `homed`, re-enabled **SIP** on Mac mini M2 (`macOS 15.8.1`), and confirmed stock `homed` stayed primary resident with `hasCapableResident = YES` and `0 of 1 resident devices unreachable` on macOS 26.6.2.
 - [x] First public GitHub Release (`v0.1.0`) published with universal `libhomeroost.dylib`, `HomeRoost.dmg`, and `SHA256SUMS.txt`.
 - [x] App updates from GitHub releases (`v0.1.3`).
+- [x] Experimental outlet with live watts, paired with Apple Home from an iPhone on iOS 27.0.
+- [ ] Compare the outlet's watts with a wall meter.
 - [ ] Find out if the experimental APNs keepalive makes the first command after a quiet period faster.
 - [ ] Avoid the "Teach Siri Your Voice" HomePod banner triggered by the persisted linked accessory.
 - [ ] Test remote access on an M1 Mac, and `--persist` across a reboot on macOS 15.
@@ -94,7 +102,7 @@ Rows marked "reported by" come from users and were not repeated here. Other Macs
 
 ## 🚀 Quick start
 
-You need macOS 15.8.x (14.8 is reported to work), SIP off on the hub Mac, and Xcode on the Mac that builds it.
+You need macOS 15.8.x (14.8 is reported to work), SIP off on the hub Mac, and Xcode on the Mac that builds it. The app also needs [Rust](https://rustup.rs) with the `aarch64-apple-darwin` target, for the outlet.
 
 ```bash
 make universal          # build for Intel and Apple Silicon
@@ -107,9 +115,10 @@ make test_updates       # run the app update tests
 
 To remove it, run `./scripts/uninstall.sh` (add `--clean-persisted` to also delete persisted CoreData/CloudKit resident records).
 
-To build the native Mac app (`.dmg`, requires Xcode CLT):
+To build the native Mac app (`.dmg`, requires Xcode CLT and Rust):
 
 ```bash
+make universal outlet
 ./mac-app/build_dmg.sh  # outputs build/HomeRoost.dmg
 ```
 
@@ -132,6 +141,7 @@ Found a security problem? See [SECURITY.md](SECURITY.md).
 
 - **[Elias Limneos](https://github.com/limneos)** made HomeKit Remote Hub Enabler (`net.limneos.homekithub`), the iOS tweak that first showed this idea. HomeRoost is a separate macOS implementation and includes none of its files.
 - **[u/Fantastic-Proposal11](https://www.reddit.com/r/HomeKit/comments/1y9muto/)** showed a Mac mini working as a home hub on Reddit, which inspired this project.
+- **[rs-matter](https://github.com/project-chip/rs-matter)**, the Rust Matter library by the Project CHIP authors, inspired the experimental outlet and runs inside it. Thank you!
 
 Made by Anh Pham · [anhpham.dev](https://anhpham.dev)
 

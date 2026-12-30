@@ -51,6 +51,40 @@ its PF enable reference. Creating `/tmp/homeroost.disable` also ends
 the relay. Run Stop afterward to clear the job. Run the offline checks
 with `/usr/bin/perl tests/test_keepalive.pl`.
 
+### Optional outlet: this Mac in Apple Home
+
+Experimental. Shows this Mac in Apple Home as an outlet with live watts. Apple Silicon only, tested on two M2 Macs. SIP can stay on. You need a home hub. The hub can be this Mac.
+
+1. In the app, open **Experimental settings** and turn on **Show this Mac in Apple Home**.
+2. Scan the QR code with the Home app on your iPhone. Apple Home warns that the accessory is not certified. Choose **Add Anyway**.
+3. If macOS asks about devices on your local network, choose **Allow**.
+
+| In Apple Home | On the Mac |
+|---|---|
+| Watts | An estimate from the Mac's own sensor, averaged over 10 seconds. Not checked against a wall meter. Apple Home shows it from iOS 27 |
+| Off | The display sleeps. The Mac and the hub stay on |
+| On | The display wakes |
+
+- **While the outlet is on, the Mac does not go to sleep by itself.** On a MacBook this uses the battery.
+- It starts when you sign in, not at power-on.
+- Turning the switch off keeps the pairing, so turning it on again brings the same outlet back.
+- **Reset Pairing** gives a new QR code and starts the energy total at zero. Remove the old outlet from Apple Home yourself.
+- An app update does not change an installed outlet. Turn the switch off and on to update it.
+- The pairing code and keys are in `~/Library/Application Support/homeroost/outlet`, readable only by you. Do not share that folder.
+
+From the repository root:
+
+```bash
+make outlet
+./scripts/outlet.sh install build/homeroost-outlet
+./scripts/outlet.sh status
+./scripts/outlet.sh reset
+./scripts/outlet.sh uninstall                    # keeps the pairing
+./scripts/outlet.sh uninstall --forget-pairing   # deletes it
+```
+
+Creating `/tmp/homeroost.disable` stops the outlet within a few seconds. After you remove the file, turn the switch off and on, or sign in again.
+
 ---
 
 ## Runtime Environment Flags
@@ -84,6 +118,7 @@ Open `build/HomeRoost.dmg` and drag **HomeRoost.app** to **Applications**.
 - **First-launch walkthrough (`?`):** Opens automatically once on first launch with 4 plain-language steps (live Mac readiness verdict, numbered install steps with green checkmarks, and a dynamic one-line next-step hint). Re-open anytime via the **`?`** button in the header.
 - **Appearance switcher:** Toggle **System / Light / Dark** in the top-right header pill (defaults to **System** and saved in `UserDefaults`; preview env flags never overwrite saved preferences). macOS **Increase Contrast** is followed automatically.
 - **Pre-install review sheet:** Clicking **Install Hub** opens a confirmation sheet listing every file written (2 files by default, or 4 files with `--persist`) before the macOS admin password prompt appears.
+- **Outlet (experimental):** On Apple Silicon, **Experimental settings** has a switch that [shows this Mac in Apple Home](#optional-outlet-this-mac-in-apple-home).
 - **Status & diagnostics:** Displays live `homed` status output with one-click **Copy** and **Refresh**, plus **Back Up** and **Uninstall** (with optional `--clean-persisted` toggle).
 
 ### Updates

@@ -15,6 +15,14 @@ By default, HomeRoost only injects an in-memory `HMDResidentDevice`. Because HH2
 
 When `HOMEROOST_PERSIST_RESIDENT_HOME_UUID=<UUID|ALL>` is set, HomeRoost writes a linked `MKFResident` + `MKFAppleMediaAccessory` pair through Apple's own `materializeOrCreate*` helpers so CloudKit syncs full capabilities to unmodified clients. On Mac mini M2 (`15.8.1`), stock `homed` continued acting as primary resident across a reboot even without `libhomeroost.dylib` loaded. Remove these records cleanly with `./scripts/uninstall.sh --clean-persisted`.
 
+## The outlet
+
+The optional outlet is a separate program, `homeroost-outlet`, started by a LaunchAgent for the signed-in user. It is a Matter accessory built with [rs-matter](https://github.com/project-chip/rs-matter). It does not touch `homed` or the library and needs no admin rights.
+
+- **Watts** come from the System Management Controller key `PSTR`. Apple does not document this key and can change it. Without a reading, the outlet reports no value.
+- **Energy** is added up from the watts and saved every minute.
+- **Pairing** uses a random code made on this Mac. iOS also adds an Apple Keychain entry and leaves it behind when you remove the outlet from Home. The helper then removes that entry, so the outlet can be added again.
+
 ## Why SIP must be off (at least for setup)
 
 `homed` is part of macOS. With SIP on, macOS does not load outside libraries into it. After saving the hub records once, one Mac mini M2 (macOS 15.8.1) stayed the hub with SIP turned back on. Other Macs have not been tested.
@@ -27,5 +35,7 @@ When `HOMEROOST_PERSIST_RESIDENT_HOME_UUID=<UUID|ALL>` is set, HomeRoost writes 
 | `tests/test_shim.m` | The 7-scenario test harness |
 | `tests/test_updates.swift` | Tests for app updates |
 | `tests/test_keepalive.pl` | Tests for the APNs keepalive relay |
+| `matter-outlet/` | The optional outlet (Rust) |
+| `tests/test_outlet.sh` | Tests for installing and removing the outlet |
 | `mac-app/` | Native universal SwiftUI app, its updater and the `.dmg` packaging script |
-| `scripts/` | Install, status, backup, restore, uninstall, and the optional APNs keepalive |
+| `scripts/` | Install, status, backup, restore, uninstall, the optional outlet and the optional APNs keepalive |

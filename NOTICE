@@ -5,6 +5,11 @@ HomeRoost is an independent macOS implementation of an idea first shown by
 "HomeKit Remote Hub Enabler" (net.limneos.homekithub), an iOS tweak by
 Elias Limneos. This repository contains none of that package's files.
 
+Third-party software in the outlet helper:
+- rs-matter (https://github.com/project-chip/rs-matter), Apache License 2.0,
+  and other Rust crates. Their licenses are in the app, in
+  Contents/Resources/OUTLET-LICENSES.txt.
+
 Third-party assets:
 - Tabler Icons (https://github.com/tabler/tabler-icons)
   Copyright (c) 2020-2025 Paweł Kuna

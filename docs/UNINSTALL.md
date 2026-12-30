@@ -20,6 +20,7 @@ What it does:
 3. Unloads `/Library/Application Support/homeroost/com.apple.homed.plist`.
 4. Bootstraps and kickstarts stock `/System/Library/LaunchAgents/com.apple.homed.plist`.
 5. Deletes `/Library/Apple/usr/lib/libhomeroost.dylib` and `/Library/Application Support/homeroost/`.
+6. Stops and removes the outlet helper, if installed. Its pairing stays in `~/Library/Application Support/homeroost/outlet`. To delete that too, run `./scripts/outlet.sh uninstall --forget-pairing`, then remove the outlet from Apple Home.
 
 Verify stock state:
 

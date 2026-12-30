@@ -460,10 +460,14 @@ final class HomeRoostViewModel: ObservableObject {
     @Published var showExperimental: Bool = false
     private var joinHomesEdited = false
     private var previewHomes: [HubHome] = []
+    @Published var outlet = OutletInfo()
+    @Published var showOutletPairing: Bool = false
     @Published var showInstallConfirm: Bool = false
     @Published var showWalkthrough: Bool = false
     @Published var walkthroughStep: Int = 0
     @Published var isBusy: Bool = false
+    @Published var isChecking: Bool = false
+    private var latestCheck = 0
     @Published var copiedLog: Bool = false
     @Published var highContrast: Bool = false
     @Published var appearanceMode: AppearanceMode = .system {
@@ -539,13 +543,13 @@ final class HomeRoostViewModel: ObservableObject {
         highContrast = effective
     }
 
-    private func resourceURL(_ subpath: String) -> URL? {
+    func resourceURL(_ subpath: String) -> URL? {
         guard let res = Bundle.main.resourceURL else { return nil }
         let url = res.appendingPathComponent(subpath)
         return FileManager.default.fileExists(atPath: url.path) ? url : nil
     }
 
-    private func runShell(_ cmd: String) -> (status: Int32, text: String) {
+    nonisolated private static func runShell(_ cmd: String) -> (status: Int32, text: String) {
         let task = Process()
         let pipe = Pipe()
         task.executableURL = URL(fileURLWithPath: "/bin/bash")
@@ -562,17 +566,17 @@ final class HomeRoostViewModel: ObservableObject {
         }
     }
 
-    private func shellQuote(_ s: String) -> String {
+    nonisolated private static func shellQuote(_ s: String) -> String {
         "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 
-    func refresh() {
+    func refresh(after actionOutput: String = "") {
         var next = SystemInfo()
-        next.osVersion = runShell("sw_vers -productVersion").text.trimmingCharacters(in: .whitespacesAndNewlines)
-        next.arch = runShell("uname -m").text.trimmingCharacters(in: .whitespacesAndNewlines)
-        next.model = runShell("sysctl -n hw.model").text.trimmingCharacters(in: .whitespacesAndNewlines)
+        next.osVersion = Self.runShell("sw_vers -productVersion").text.trimmingCharacters(in: .whitespacesAndNewlines)
+        next.arch = Self.runShell("uname -m").text.trimmingCharacters(in: .whitespacesAndNewlines)
+        next.model = Self.runShell("sysctl -n hw.model").text.trimmingCharacters(in: .whitespacesAndNewlines)
 
-        let sip = runShell("/usr/bin/csrutil status").text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let sip = Self.runShell("/usr/bin/csrutil status").text.trimmingCharacters(in: .whitespacesAndNewlines)
         next.sipRaw = sip
         if sip.localizedCaseInsensitiveContains("disabled") {
             next.sipEnabled = false
@@ -582,32 +586,51 @@ final class HomeRoostViewModel: ObservableObject {
             next.sipEnabled = nil
         }
 
-        next.dylibInstalled = FileManager.default.fileExists(atPath: "/Library/Apple/usr/lib/libhomeroost.dylib")
+        let library = "/Library/Apple/usr/lib/libhomeroost.dylib"
+        next.dylibInstalled = FileManager.default.fileExists(atPath: library)
+        next.dylibLoaded = Self.runShell("launchctl print gui/$(id -u)/com.apple.homed").text.contains(library)
         let loaderPath = (NSHomeDirectory() as NSString).appendingPathComponent("Library/LaunchAgents/dev.anhpham.homeroost.loader.plist")
         next.persistInstalled = FileManager.default.fileExists(atPath: loaderPath)
-
-        if let statusScript = resourceURL("scripts/status.sh") {
-            let res = runShell("/bin/bash \(shellQuote(statusScript.path))")
-            output = res.text
-            if let keepalive = resourceURL("scripts/keepalive.sh") {
-                output += "\n" + runShell("/bin/bash \(shellQuote(keepalive.path)) status").text
-            }
-            next.dylibLoaded = res.text.contains("/Library/Apple/usr/lib/libhomeroost.dylib")
-            next.hubHomes = hubHomesKeptOutOfCopyableOutput(statusScript: statusScript, loaded: next.dylibLoaded)
-            let listed = Set(next.hubHomes.map(\.id))
-            joinHomeIDs = joinHomesEdited
-                ? joinHomeIDs.intersection(listed)
-                : Set(next.hubHomes.filter(\.joined).map(\.id))
-        } else {
-            output = "Bundled scripts/status.sh not found."
-        }
+        next.hubHomes = info.hubHomes
         info = next
+        refreshOutlet()
+        loadReport(after: actionOutput)
     }
 
-    private func hubHomesKeptOutOfCopyableOutput(statusScript: URL, loaded: Bool) -> [HubHome] {
-        if !previewHomes.isEmpty { return previewHomes }
-        guard loaded else { return [] }
-        return HubHome.parse(runShell("/bin/bash \(shellQuote(statusScript.path)) --homes").text)
+    private func loadReport(after actionOutput: String) {
+        guard let statusScript = resourceURL("scripts/status.sh") else {
+            output = actionOutput + "Bundled scripts/status.sh not found."
+            return
+        }
+        let keepalive = resourceURL("scripts/keepalive.sh")
+        let readsHomes = info.dylibLoaded && previewHomes.isEmpty
+        latestCheck += 1
+        let check = latestCheck
+        isChecking = true
+        output = actionOutput + "Checking this Mac…"
+
+        Task {
+            let (report, homes) = await Task.detached(priority: .userInitiated) { () -> (String, [HubHome]) in
+                var report = Self.runShell("/bin/bash \(Self.shellQuote(statusScript.path))").text
+                if let keepalive {
+                    report += "\n" + Self.runShell("/bin/bash \(Self.shellQuote(keepalive.path)) status").text
+                }
+                // Home names stay out of the copyable report.
+                let homes = readsHomes
+                    ? HubHome.parse(Self.runShell("/bin/bash \(Self.shellQuote(statusScript.path)) --homes").text)
+                    : []
+                return (report, homes)
+            }.value
+            guard check == latestCheck else { return }
+            info.hubHomes = previewHomes.isEmpty ? homes : previewHomes
+            let listed = Set(info.hubHomes.map(\.id))
+            joinHomeIDs = joinHomesEdited
+                ? joinHomeIDs.intersection(listed)
+                : Set(info.hubHomes.filter(\.joined).map(\.id))
+            output = actionOutput + report
+            if canShowOutlet, !outlet.statusLine.isEmpty { output += outlet.statusLine + "\n" }
+            isChecking = false
+        }
     }
 
     func copyOutput() {
@@ -620,19 +643,22 @@ final class HomeRoostViewModel: ObservableObject {
         }
     }
 
-    func runAction(title: String, admin: Bool, scriptName: String, extraArgs: [String] = []) {
+    func runAction(title: String, admin: Bool, scriptName: String, extraArgs: [String] = [],
+                   onSuccess: (@MainActor () -> Void)? = nil) {
         guard let scriptURL = resourceURL("scripts/\(scriptName)") else {
             output = "Missing bundled script: \(scriptName)"
             return
         }
+        latestCheck += 1
+        isChecking = false
         isBusy = true
         output = "[\(title)] Running...\n"
 
         let actOnSignedInUser = "HOMEROOST_TARGET_UID=\(getuid())"
         var parts = admin ? [actOnSignedInUser] : []
-        parts += ["/bin/bash", shellQuote(scriptURL.path)]
+        parts += ["/bin/bash", Self.shellQuote(scriptURL.path)]
         for a in extraArgs {
-            parts.append(shellQuote(a))
+            parts.append(Self.shellQuote(a))
         }
         let command = parts.joined(separator: " ")
         let useAdmin = admin
@@ -665,8 +691,8 @@ final class HomeRoostViewModel: ObservableObject {
             }.value
             self.isBusy = false
             let actionOutput = "[\(actionTitle)] exit=\(res.0)\n\n\(res.1)"
-            self.refresh()
-            self.output = actionOutput + "\n\n=== status after \(actionTitle) ===\n" + self.output
+            self.refresh(after: actionOutput + "\n\n=== status after \(actionTitle) ===\n")
+            if res.0 == 0 { onSuccess?() }
         }
     }
 
@@ -1326,7 +1352,7 @@ struct ContentView: View {
 
     private var updateSheetWhenNothingElseIsOpen: Binding<Bool> {
         Binding(
-            get: { updates.isSheetPresented && !vm.showWalkthrough && !vm.showInstallConfirm },
+            get: { updates.isSheetPresented && !vm.showWalkthrough && !vm.showInstallConfirm && !vm.showOutletPairing },
             set: { updates.isSheetPresented = $0 }
         )
     }
@@ -1417,13 +1443,13 @@ struct ContentView: View {
                             .tracking(0.6)
                             .foregroundStyle(HRTheme.mute)
                         Spacer()
-                        Text(vm.isBusy ? "Working…" : vm.info.nextStepHint)
+                        Text(vm.isBusy ? "Working…" : vm.isChecking ? "Checking…" : vm.info.nextStepHint)
                             .font(.system(size: 11.5, weight: .semibold))
                             .foregroundStyle(vm.info.dylibLoaded ? HRTheme.ok : HRTheme.accent)
                             .lineLimit(1)
                     }
 
-                    let installDisabled = vm.info.sipEnabled != false || vm.isBusy
+                    let installDisabled = vm.info.sipEnabled != false || vm.isBusy || vm.isChecking
                     let uninstallDisabled = vm.isBusy || !vm.info.dylibInstalled
 
                     Toggle(isOn: $vm.persistOnReboot) {
@@ -1459,6 +1485,10 @@ struct ContentView: View {
                     .buttonStyle(.plain)
 
                     if vm.showExperimental {
+                        if vm.canShowOutlet {
+                            OutletSettings(vm: vm)
+                        }
+
                         Menu("APNs Keepalive") {
                             Section("Until restart · System-wide Apple push (IPv4)") {
                                 ForEach([30, 45, 60], id: \.self) { seconds in
@@ -1638,6 +1668,9 @@ struct ContentView: View {
         .sheet(isPresented: $vm.showWalkthrough) {
             WalkthroughSheet(vm: vm)
         }
+        .sheet(isPresented: $vm.showOutletPairing) {
+            OutletPairingSheet(vm: vm)
+        }
         .sheet(isPresented: updateSheetWhenNothingElseIsOpen) {
             UpdateSheet(updates: updates, isHubBusy: vm.isBusy)
         }
@@ -1655,7 +1688,14 @@ struct ContentView: View {
             if env["HOMEROOST_PREVIEW_HUB_HOMES"] == "1" {
                 vm.previewHubHomes()
             }
-            if env["HOMEROOST_PREVIEW_INSTALL_SHEET"] == "1" {
+            if env["HOMEROOST_PREVIEW_OUTLET"] != nil {
+                vm.showExperimental = true
+            }
+            if env["HOMEROOST_PREVIEW_OUTLET_SHEET"] == "1" {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                    vm.showOutletPairing = true
+                }
+            } else if env["HOMEROOST_PREVIEW_INSTALL_SHEET"] == "1" {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
                     vm.showInstallConfirm = true
                 }

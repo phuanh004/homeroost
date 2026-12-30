@@ -12,7 +12,7 @@ fi
 
 number='#[0-9]{1,5}([^0-9A-Za-z]|$)'
 issue_refs="$(
-  git grep -InE "//.*${number}" -- '*.swift' '*.m' || true
+  git grep -InE "//.*${number}" -- '*.swift' '*.m' '*.rs' || true
   git grep -InE "(^|[[:space:]])#.*${number}" -- '*.sh' '*.pl' '*.yml' Makefile ':!.github/ISSUE_TEMPLATE' || true
 )"
 if [[ -n "$issue_refs" ]]; then
