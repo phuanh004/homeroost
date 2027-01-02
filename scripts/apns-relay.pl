@@ -4,7 +4,7 @@ use warnings;
 use IO::Socket::INET;
 use IO::Select;
 use POSIX qw(setuid setgid WNOHANG _exit);
-use Socket qw(IPPROTO_TCP TCP_NODELAY SOL_SOCKET SO_KEEPALIVE);
+use Socket qw(IPPROTO_TCP TCP_NODELAY SOL_SOCKET SO_KEEPALIVE MSG_PEEK);
 use Errno qw(EAGAIN EWOULDBLOCK EINTR);
 
 use constant TCP_KEEPALIVE => 0x10;
@@ -44,13 +44,26 @@ sub find_target {
     return $matches == 1 ? $target : undef;
 }
 
+sub client_closed {
+    my ($client) = @_;
+    return 0 unless IO::Select->new($client)->can_read(0);
+    my $n = recv($client, my $peek, 1, MSG_PEEK);
+    return 1 if !defined $n && !retry_io();
+    return defined($n) && length($peek) == 0 ? 1 : 0;
+}
+
 sub original_target {
     my ($client) = @_;
     my $peer = $client->peerhost . ':' . $client->peerport;
-    open my $states, '-|', '/sbin/pfctl', '-ss' or die "pfctl: $!";
-    my $target = find_target($states, $peer);
-    close $states or die "Cannot query PF states";
-    return $target;
+    for my $attempt (1..3) {
+        open my $states, '-|', '/sbin/pfctl', '-ss' or die "pfctl: $!";
+        my $target = find_target($states, $peer);
+        close $states or die "Cannot query PF states";
+        return $target if defined $target;
+        return undef if $attempt == 3 || client_closed($client);
+        select(undef, undef, undef, 0.05);
+    }
+    return undef;
 }
 
 sub retry_io {
@@ -153,6 +166,7 @@ sub serve {
     status($idle, 0);
     my $last = 0;
     my $misses = 0;
+    my $seen_target = 0;
     while (!$stop && !-e '/tmp/homeroost.disable') {
         for my $fh ($watch->can_read(1)) {
             if ($fh != $listener) {
@@ -165,14 +179,21 @@ sub serve {
                 next;
             }
             my $client = $listener->accept or next;
-            next if keys(%children) >= 8 || $client->peerhost eq '127.0.0.1';
+            if (keys(%children) >= 8 || $client->peerhost eq '127.0.0.1' || client_closed($client)) {
+                close $client;
+                next;
+            }
             my $target = original_target($client);
-            # Repeated misses mean an unknown PF format: exit so traffic goes direct again.
+            # Repeated misses on live sockets before any match mean an unknown PF format.
             if (!$target) {
+                my $closed = client_closed($client);
+                close $client;
+                next if $closed || $seen_target;
                 die "Missing APNs redirect states" if ++$misses >= 3;
                 next;
             }
             $misses = 0;
+            $seen_target = 1;
             pipe(my $rx, my $tx) or die "pipe: $!";
             my $pid = fork();
             die "fork: $!" unless defined $pid;

@@ -21,21 +21,25 @@ Once installed on your always-on Mac (e.g., Mac mini):
 ### Optional APNs keepalive for idle connections
 
 On the hub Mac, expand **Experimental settings** under **Actions** and
-choose **APNs Keepalive**. You can also run these commands from the
-repository root. Choose one start interval. The default
-is 45 seconds and the command accepts whole seconds from 30 through 60.
+toggle **APNs Keepalive**. Choose an idle interval next to the switch.
+The default is 45 seconds and the CLI accepts whole seconds from 30
+through 60.
 
 ```bash
 sudo /bin/bash scripts/keepalive.sh start 45
+sudo /bin/bash scripts/keepalive.sh restart 60
 /bin/bash scripts/keepalive.sh status
 sudo /bin/bash scripts/keepalive.sh stop
 ```
 
-This experimental option starts off. Administrator approval starts a
-session until you stop it or reboot. Refresh the status after the next
-Apple push connection. A count of zero means the listener is waiting.
-Existing sessions keep their current route. Stop before changing the
-interval or clearing an inactive session after a reboot.
+This experimental option starts off. Enabling it installs a root-owned
+LaunchDaemon at `/Library/LaunchDaemons/dev.anhpham.homeroost.apns.plist`
+that runs root-owned scripts from `/private/var/db/dev.anhpham.homeroost.apns`.
+After a reboot, the LaunchDaemon clears leftovers from the previous boot
+and starts again automatically. The app remembers the selected interval
+and shows the actual running state of the relay. Refresh the status after
+the next Apple push connection. A count of zero means the listener is
+waiting. Existing connections keep their current route.
 
 The local TCP relay covers system-wide push traffic, including other
 apps. Its PF rule matches new root-owned IPv4 TCP connections to
@@ -45,10 +49,13 @@ server. Both sockets use the selected idle time, a 10-second probe
 interval and a retry count of three.
 
 The module uses macOS Perl, the standard PF wildcard anchors, loopback
-port 15223 and a temporary launchd job. Stop removes its runtime files
-under `/private/var/db/dev.anhpham.homeroost.apns`, its PF rules and
-its PF enable reference. Creating `/tmp/homeroost.disable` also ends
-the relay. Run Stop afterward to clear the job. Run the offline checks
+port 15223 and a system LaunchDaemon. Turning the switch off, running
+`keepalive.sh stop`, or running `uninstall.sh` unloads the LaunchDaemon
+and removes its plist, its runtime files under
+`/private/var/db/dev.anhpham.homeroost.apns`, its PF rules and its PF
+enable reference. Creating `/tmp/homeroost.disable` (or setting
+`HOMEROOST_DISABLE=1`) also prevents startup and stops a running relay;
+run Stop afterward to remove the LaunchDaemon. Run the offline checks
 with `/usr/bin/perl tests/test_keepalive.pl`.
 
 ---

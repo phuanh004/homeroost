@@ -25,7 +25,7 @@ resolve_target_user
 UID_NUM="${TARGET_UID}"
 LOADER_PLIST="${TARGET_HOME}/Library/LaunchAgents/dev.anhpham.homeroost.loader.plist"
 
-if [[ -d /private/var/db/dev.anhpham.homeroost.apns ]]; then
+if [[ -d /private/var/db/dev.anhpham.homeroost.apns || -f /Library/LaunchDaemons/dev.anhpham.homeroost.apns.plist ]]; then
   sudo /bin/bash "$(dirname "${BASH_SOURCE[0]}")/keepalive.sh" stop ||
     echo "WARNING: could not stop APNs keepalive. Restart this Mac to clear it." >&2
 fi

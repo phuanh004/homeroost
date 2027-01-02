@@ -394,6 +394,81 @@ struct HubHome: Identifiable, Hashable {
     }
 }
 
+struct APNsKeepaliveStatus: Equatable {
+    static let validIntervals = [30, 45, 60]
+    static let defaultInterval = 45
+    static let launchDaemonPath = "/Library/LaunchDaemons/dev.anhpham.homeroost.apns.plist"
+
+    enum State: Equatable {
+        case off
+        case active(idle: Int, connections: Int)
+        case pausedByKillSwitch
+        case inactive
+    }
+
+    var state: State = .off
+    var launchDaemonInstalled: Bool = false
+
+    var isRunning: Bool {
+        if case .active = state { return true }
+        return false
+    }
+
+    var activeIdleSeconds: Int? {
+        if case .active(let idle, _) = state { return idle }
+        return nil
+    }
+
+    var needsCleanup: Bool {
+        !isRunning && (state == .inactive || state == .pausedByKillSwitch || launchDaemonInstalled)
+    }
+
+    var statusText: String {
+        switch state {
+        case .active(let idle, let connections):
+            let conn = connections == 1 ? "1 connection" : "\(connections) connections"
+            return "Active · \(idle)s · \(conn) · starts at boot"
+        case .pausedByKillSwitch:
+            return "Paused by kill switch · LaunchDaemon installed"
+        case .inactive:
+            return launchDaemonInstalled
+                ? "Not running · LaunchDaemon installed"
+                : "Inactive · leftover files present"
+        case .off:
+            return "Off · System-wide IPv4 Apple push (port 5223)"
+        }
+    }
+
+    static func parse(_ statusOutput: String, launchDaemonInstalled: Bool) -> APNsKeepaliveStatus {
+        let line = statusOutput
+            .split(separator: "\n")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .last(where: { !$0.isEmpty }) ?? ""
+
+        if line.hasPrefix("APNs keepalive ready |"),
+           let idle = firstInt(after: "idle ", in: line),
+           let connections = firstInt(after: "active connections ", in: line) {
+            return APNsKeepaliveStatus(
+                state: .active(idle: idle, connections: connections),
+                launchDaemonInstalled: launchDaemonInstalled
+            )
+        }
+        if line.contains("kill switch") {
+            return APNsKeepaliveStatus(state: .pausedByKillSwitch, launchDaemonInstalled: launchDaemonInstalled)
+        }
+        if line.contains("inactive") || launchDaemonInstalled {
+            return APNsKeepaliveStatus(state: .inactive, launchDaemonInstalled: launchDaemonInstalled)
+        }
+        return APNsKeepaliveStatus(state: .off, launchDaemonInstalled: false)
+    }
+
+    private static func firstInt(after marker: String, in text: String) -> Int? {
+        guard let range = text.range(of: marker) else { return nil }
+        let digits = text[range.upperBound...].prefix { $0.isNumber }
+        return Int(digits)
+    }
+}
+
 struct SystemInfo {
     var osVersion: String = "Unknown"
     var arch: String = "Unknown"
@@ -403,6 +478,7 @@ struct SystemInfo {
     var dylibInstalled: Bool = false
     var dylibLoaded: Bool = false
     var persistInstalled: Bool = false
+    var keepalive = APNsKeepaliveStatus()
     var hubHomes: [HubHome] = []
 
     var hubStopsAtRestart: Bool { dylibInstalled && !persistInstalled }
@@ -458,6 +534,7 @@ final class HomeRoostViewModel: ObservableObject {
     @Published var joinHomeIDs: Set<String> = []
     @Published var acceptJoinRisk: Bool = false
     @Published var showExperimental: Bool = false
+    @Published var keepaliveInterval: Int = APNsKeepaliveStatus.defaultInterval
     private var joinHomesEdited = false
     private var previewHomes: [HubHome] = []
     @Published var showInstallConfirm: Bool = false
@@ -493,6 +570,10 @@ final class HomeRoostViewModel: ObservableObject {
         } else if let saved = UserDefaults.standard.string(forKey: "appearanceMode"),
                   let mode = AppearanceMode(rawValue: saved) {
             appearanceMode = mode
+        }
+        let savedInterval = UserDefaults.standard.integer(forKey: "apnsKeepaliveInterval")
+        if APNsKeepaliveStatus.validIntervals.contains(savedInterval) {
+            keepaliveInterval = savedInterval
         }
         applyContrast()
         applyAppearance()
@@ -589,8 +670,18 @@ final class HomeRoostViewModel: ObservableObject {
         if let statusScript = resourceURL("scripts/status.sh") {
             let res = runShell("/bin/bash \(shellQuote(statusScript.path))")
             output = res.text
+            let daemonInstalled = FileManager.default.fileExists(atPath: APNsKeepaliveStatus.launchDaemonPath)
             if let keepalive = resourceURL("scripts/keepalive.sh") {
-                output += "\n" + runShell("/bin/bash \(shellQuote(keepalive.path)) status").text
+                let keepaliveRes = runShell("/bin/bash \(shellQuote(keepalive.path)) status")
+                output += "\n" + keepaliveRes.text
+                next.keepalive = APNsKeepaliveStatus.parse(keepaliveRes.text, launchDaemonInstalled: daemonInstalled)
+                if let activeIdle = next.keepalive.activeIdleSeconds,
+                   APNsKeepaliveStatus.validIntervals.contains(activeIdle) {
+                    keepaliveInterval = activeIdle
+                    UserDefaults.standard.set(activeIdle, forKey: "apnsKeepaliveInterval")
+                }
+            } else {
+                next.keepalive = APNsKeepaliveStatus.parse("", launchDaemonInstalled: daemonInstalled)
             }
             next.dylibLoaded = res.text.contains("/Library/Apple/usr/lib/libhomeroost.dylib")
             next.hubHomes = hubHomesKeptOutOfCopyableOutput(statusScript: statusScript, loaded: next.dylibLoaded)
@@ -690,6 +781,75 @@ final class HomeRoostViewModel: ObservableObject {
                 if on { self.joinHomeIDs.insert(home.id) } else { self.joinHomeIDs.remove(home.id) }
             }
         )
+    }
+
+    var experimentalHeaderTitle: String {
+        var parts: [String] = []
+        if !joinHomeIDs.isEmpty {
+            parts.append("\(joinHomeIDs.count) home\(joinHomeIDs.count == 1 ? "" : "s") joined")
+        }
+        if info.keepalive.isRunning {
+            parts.append("APNs active")
+        } else if info.keepalive.needsCleanup {
+            parts.append("APNs stopped")
+        }
+        return parts.isEmpty ? "Experimental settings" : "Experimental settings · " + parts.joined(separator: " · ")
+    }
+
+    var experimentalHeaderColor: Color {
+        if !joinHomeIDs.isEmpty || info.keepalive.needsCleanup { return HRTheme.warn }
+        if info.keepalive.isRunning { return HRTheme.ok }
+        return HRTheme.mute
+    }
+
+    var keepaliveBinding: Binding<Bool> {
+        Binding(
+            get: { self.info.keepalive.isRunning },
+            set: { on in self.setKeepaliveEnabled(on) }
+        )
+    }
+
+    var keepaliveIntervalBinding: Binding<Int> {
+        Binding(
+            get: { self.keepaliveInterval },
+            set: { seconds in self.setKeepaliveInterval(seconds) }
+        )
+    }
+
+    func setKeepaliveEnabled(_ enable: Bool) {
+        guard !isBusy else { return }
+        if enable {
+            let subcommand = info.keepalive.needsCleanup ? "restart" : "start"
+            runAction(
+                title: "Start APNs Keepalive",
+                admin: true,
+                scriptName: "keepalive.sh",
+                extraArgs: [subcommand, String(keepaliveInterval)]
+            )
+        } else {
+            runAction(
+                title: "Stop APNs Keepalive",
+                admin: true,
+                scriptName: "keepalive.sh",
+                extraArgs: ["stop"]
+            )
+        }
+    }
+
+    func setKeepaliveInterval(_ seconds: Int) {
+        guard APNsKeepaliveStatus.validIntervals.contains(seconds), !isBusy else { return }
+        if info.keepalive.isRunning {
+            guard info.keepalive.activeIdleSeconds != seconds else { return }
+            runAction(
+                title: "Update APNs Keepalive",
+                admin: true,
+                scriptName: "keepalive.sh",
+                extraArgs: ["restart", String(seconds)]
+            )
+            return
+        }
+        keepaliveInterval = seconds
+        UserDefaults.standard.set(seconds, forKey: "apnsKeepaliveInterval")
     }
 
     func performInstall() {
@@ -1445,38 +1605,61 @@ struct ContentView: View {
                     } label: {
                         HStack(spacing: 6) {
                             TablerIcon(name: "home-cog", size: 13)
-                            Text(vm.joinHomeIDs.isEmpty
-                                 ? "Experimental settings"
-                                 : "Experimental settings · \(vm.joinHomeIDs.count) home\(vm.joinHomeIDs.count == 1 ? "" : "s") joined")
+                            Text(vm.experimentalHeaderTitle)
                                 .font(.system(size: 12, weight: .semibold))
                             Spacer()
                             Text(vm.showExperimental ? "Hide" : "Show")
                                 .font(.system(size: 11.5))
                         }
-                        .foregroundStyle(vm.joinHomeIDs.isEmpty ? HRTheme.mute : HRTheme.warn)
+                        .foregroundStyle(vm.experimentalHeaderColor)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
 
                     if vm.showExperimental {
-                        Menu("APNs Keepalive") {
-                            Section("Until restart · System-wide Apple push (IPv4)") {
-                                ForEach([30, 45, 60], id: \.self) { seconds in
-                                    Button("Start · \(seconds) seconds") {
-                                        vm.runAction(title: "Start APNs Keepalive", admin: true,
-                                                     scriptName: "keepalive.sh", extraArgs: ["start", String(seconds)])
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(spacing: 8) {
+                                Toggle(isOn: vm.keepaliveBinding) {
+                                    Text("APNs Keepalive")
+                                        .font(.system(size: 12))
+                                        .foregroundStyle(vm.isBusy ? HRTheme.disabledFg : HRTheme.ink)
+                                }
+                                .disabled(vm.isBusy)
+
+                                Spacer()
+
+                                Picker("", selection: vm.keepaliveIntervalBinding) {
+                                    ForEach(APNsKeepaliveStatus.validIntervals, id: \.self) { seconds in
+                                        Text("\(seconds) seconds").tag(seconds)
                                     }
                                 }
+                                .labelsHidden()
+                                .frame(width: 112)
+                                .disabled(vm.isBusy)
                             }
-                            Divider()
-                            Button("Stop and restore direct connections") {
-                                vm.runAction(title: "Stop APNs Keepalive", admin: true,
-                                             scriptName: "keepalive.sh", extraArgs: ["stop"])
+
+                            HStack(spacing: 6) {
+                                Circle()
+                                    .fill(vm.info.keepalive.isRunning
+                                          ? HRTheme.ok
+                                          : (vm.info.keepalive.needsCleanup ? HRTheme.warn : HRTheme.mute.opacity(0.45)))
+                                    .frame(width: 6, height: 6)
+                                Text(vm.info.keepalive.statusText)
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(vm.info.keepalive.needsCleanup ? HRTheme.warn : HRTheme.mute)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                if vm.info.keepalive.needsCleanup {
+                                    Spacer()
+                                    Button("Stop") {
+                                        vm.setKeepaliveEnabled(false)
+                                    }
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .buttonStyle(.link)
+                                    .disabled(vm.isBusy)
+                                }
                             }
                         }
-                        .fixedSize()
-                        .disabled(vm.isBusy)
-                        .help("Use a local TCP relay for new Apple push connections on port 5223. Requires administrator approval.")
+                        .help("Use a local TCP relay as a LaunchDaemon for new IPv4 Apple push connections on port 5223. Starts at boot once enabled and requires administrator approval.")
 
                         if vm.info.hubHomes.isEmpty {
                             Text("Homes with an Apple TV or HomePod show up here after the first install. Install, then tap Refresh.")
